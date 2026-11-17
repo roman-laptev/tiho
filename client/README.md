@@ -1,0 +1,151 @@
+# Messenger MVP client (Flutter)
+
+Клиент для кастомного мессенджера (1-1). Работает с сервером из `../server`
+(см. `PROTOCOL.md`, `ARCHITECTURE.md` там). История — в локальной SQLite (Drift),
+WebSocket — транспорт, offline-first: UI читает из БД, WS пишет в БД.
+
+## Требования
+
+- Flutter 3.47+ (Dart 3.9+)
+- Linux: `libsecret-devel`, `gtk3-devel` (для `flutter_secure_storage`, `window_manager`)
+- Android: Android SDK + эмулятор/устройство (для `flutter run -d android`)
+
+## Установка
+
+    flutter pub get
+    dart run build_runner build   # генерирует lib/data/database.g.dart
+
+`database.g.dart` уже в репозитории, но если меняли схему Drift — перегенерируйте.
+
+## Запуск (Linux desktop)
+
+Терминал 1 — сервер:
+
+    cd ../server
+    go run ./cmd/server -v
+
+Терминал 2 — клиент alice:
+
+    flutter run -d linux --dart-define=CLIENT_ID=alice
+
+Терминал 3 — клиент bob:
+
+    flutter run -d linux --dart-define=CLIENT_ID=bob
+
+`--dart-define=CLIENT_ID=...` — слот для secure storage (`token_alice`/`token_bob`)
+и суффикс файла БД (`messenger_alice.sqlite`/`messenger_bob.sqlite`). Без него —
+`default` (один клиент).
+
+Первый запуск: экран логина, введите токен из `../server/users.json`
+(`alice-secret-change-me` / `bob-secret-change-me`). Дальше — автологин.
+
+## Запуск (Android)
+
+Эмулятор: хост-машина доступна как `10.0.2.2` (не `localhost`).
+
+    flutter run -d android \
+      --dart-define=CLIENT_ID=alice \
+      --dart-define=WS_URL=ws://10.0.2.2:8080/ws
+
+Реальное устройство (та же Wi-Fi сеть):
+
+    flutter run -d <device> \
+      --dart-define=CLIENT_ID=alice \
+      --dart-define=WS_URL=ws://<IP-хоста>:8080/ws
+
+Сервер слушает `:8080` (все интерфейсы), так что доступен по IP.
+
+## `--dart-define`
+
+- `CLIENT_ID` — слот клиента (secure storage + имя БД). По умолчанию `default`.
+- `WS_URL` — WebSocket URL. По умолчанию `ws://127.0.0.1:8080/ws`.
+
+## Тесты
+
+    flutter test
+
+Сейчас — smoke-тест логина (`test/widget_test.dart`); расширяется по мере роста.
+
+## Структура
+
+    lib/
+    ├── main.dart                  — ProviderScope, MaterialApp, window_manager
+    ├── window_state.dart          — сохранение размера окна
+    ├── data/
+    │   ├── database.dart          — Drift-схема (Chats, Messages, Outbox, ReadHwm)
+    │   ├── database.g.dart        — сгенерировано build_runner
+    │   └── ws_client.dart         — WebSocket (dart:io), ping/pong, reconnect
+    ├── providers/
+    │   ├── data_providers.dart    — database, secureStorage, wsClient, clientId
+    │   ├── auth_provider.dart     — логин, обработка всех кадров, реконнект
+    │   ├── messages_provider.dart — StreamProvider из Drift
+    │   ├── outbox_provider.dart   — отправка, resendAll после реконнекта
+    │   ├── reactions_provider.dart — реакции (одна на пользователя)
+    │   ├── presence_provider.dart — онлайн-статусы участников
+    │   ├── theme_provider.dart    — тёмная/светлая тема
+    │   ├── font_scale_provider.dart — размер шрифта (мелкий/обычный/крупный)
+    │   └── link_preview_provider.dart — store и сервис превью ссылок
+    ├── screens/
+    │   ├── login_screen.dart      — ввод токена
+    │   ├── chat_list_screen.dart  — список чатов (имя оппонента)
+    │   ├── chat_screen.dart       — сообщения, отправка, reply/forward, реакции, медиа, превью ссылок
+    │   ├── settings_screen.dart   — тема, размер шрифта, превью ссылок
+    │   ├── image_full_screen.dart — полноэкранный просмотр фото
+    │   └── video_bubble.dart      — воспроизведение видео (chewie/video_player)
+    ├── widgets/
+    │   └── link_preview_card.dart — карточка превью и промпт «Включить превью»
+    └── services/
+        ├── media_service.dart     — HTTP upload/download медиа
+        ├── open_external.dart     — открытие файлов (gio на Linux, fallback OpenFilex)
+        ├── video_thumb.dart       — кадр-превью для видео (video_thumbnail / ffmpeg)
+        ├── link_preview.dart      — загрузка og-метаданных и картинки превью
+        └── link_preview_store.dart — белый список доменов и бессрочный кэш превью
+
+## Что реализовано
+
+- Логин по токену, автологин (secure storage).
+- Список чатов, имя оппонента.
+- Приём/отправка сообщений, дедуп по `(chatId, seq)`.
+- Статусы: ⏳ (`pending`/`queued`), ✓ (`delivered`), ✓✓ (`read`).
+- `ack` на входящие, `read` по видимым сообщениям (`VisibilityDetector`).
+- Outbox: повторная отправка после реконнекта (`resendAll`).
+- Реконнект с бэкоффом (1s→30s).
+- Автоскролл к новому/своему сообщению.
+- Время в сообщениях (`hh:mm` сегодня, `YYYY-MM-DD hh:mm` иначе).
+- Фокус остаётся в поле после отправки; Shift+Enter — новая строка.
+- Заголовок окна = `Messenger — <clientId>`, сохранение размера окна.
+- Reply: ответ на сообщение с превью исходного.
+- Forward: пересылка в другой чат, блок «Переслано из …».
+- Реакции: эмодзи-пикер, одна реакция на пользователя на сообщение.
+- Медиа: отправка фото/видео/файлов, upload/download, полноэкранный просмотр.
+- Presence: онлайн-статусы участников (`presence_query`).
+- Настройки: тёмная тема, размер шрифта (мелкий/обычный/крупный).
+- Превью ссылок: карточка под сообщением (og:image, заголовок, описание, домен),
+  тап по карточке открывает ссылку в браузере.
+- Превью видео: кадр-превью в списке чатов, в reply и в баббле (Linux — через `ffmpeg`).
+- Открытие файлов во внешнем приложении (`gio open` на Linux, `OpenFilex` иначе).
+
+## Превью ссылок
+
+Превью грузятся только для доменов из белого списка — это защита от утечки IP
+на произвольные сайты из чужих сообщений.
+
+- Под сообщением со ссылкой на неразрешённый домен показывается строка
+  «Включить превью с `<домен>`». Тап добавляет домен в белый список и грузит
+  превью для этой ссылки.
+- Старые сообщения проактивно не грузятся: после включения домена превью
+  появляются только у тех ссылок, где пользователь нажал, и у новых сообщений,
+  пришедших при открытом чате.
+- Кэш превью бессрочный (метаданные — `SharedPreferences`, картинки —
+  `<appSupport>/link_previews/`). Если превью уже в кэше, оно показывается сразу,
+  в том числе после повторного входа в чат, и повторно не скачивается.
+- Крестик на карточке убирает домен из белого списка и удаляет только это превью.
+- Настройки → «Превью ссылок»: переключатель «Разрешить все домены», добавление
+  и удаление доменов, «Очистить кэш превью».
+- Кодировки: `Content-Type` → `<meta charset>` → UTF-8; поддержаны windows-1251
+  и KOI8-R (для старых сайтов).
+
+## Что дальше
+
+- E2E-шифрование текста (`enc:"aesgcm-v1"`, TOFU + X25519 + AES-GCM).
+- Группы (сервер уже заложил `chat_id`/`members`).
