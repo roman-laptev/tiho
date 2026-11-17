@@ -1,0 +1,11 @@
+{
+  "ws_url": "ws://127.0.0.1:8080/ws",
+  "token": "deepseek-secret-change-me",
+  "deepseek_api_key": "sk-REPLACE_ME",
+  "deepseek_base_url": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "system_prompt": "Ты — DeepSeek, AI-ассистент в мессенджере. Отвечай кратко, по-русски.",
+  "memory_messages": 32,
+  "request_timeout_sec": 10,
+  "web_search_enabled": true
+}
