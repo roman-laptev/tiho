@@ -1,0 +1,23 @@
+# build
+/server
+*.exe
+*.test
+*.out
+
+# go
+
+# env / secrets
+.env
+*.local
+users.json
+chats.json
+config.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
